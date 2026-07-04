@@ -27,7 +27,7 @@ from typing import Tuple
 
 import httpx
 
-from lib.ner_scorer import compute_micro_f1
+from lib.ner_scorer import compute_micro_f1 , score_document
 
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
@@ -42,11 +42,48 @@ def load_fixture():
 
 def run() -> Tuple[float, float, float, list]:
     """Run the harness end-to-end. Returns (precision, recall, f1, per_doc_results)."""
-    # TODO: implement per the methodology.
+    #  implement per the methodology.
     # Steps:
     #   1. Load the gold fixture.
+    fixture = load_fixture()
+    
+    predictions_by_doc = {}
+    gold_by_doc = {}
+    per_doc_results = []
     #   2. For each document, POST /extract and collect the returned entities.
     #   3. Build per-document prediction and gold mappings keyed by document_id.
+    for doc in fixture:
+        doc_id = doc["document_id"]
+        text = doc["text"]
+        gold_entities = doc["gold_entities"]
+            
+        response = httpx.post(f"{API_URL}/extract", json={"text": text}, timeout=30.0)
+        response.raise_for_status()
+            
+        # Extract entities from response data
+        res_data = response.json()
+        if isinstance(res_data, dict) and "entities" in res_data:
+            pred_entities = res_data["entities"]
+        else:
+            pred_entities = res_data
+                
+        # Populate dictionary structures keyed by document_id
+        predictions_by_doc[doc_id] = pred_entities
+        gold_by_doc[doc_id] = gold_entities
+            
+        # Calculate per-document TP, FP, FN for report generation
+        tp, fp, fn = score_document(pred_entities, gold_entities)
+        per_doc_results.append({
+            "document_id": doc_id,
+            "text": text,
+            "gold": gold_entities,
+            "predicted": pred_entities,
+            "tp": tp,
+            "fp": fp,
+            "fn": fn
+        })
     #   4. Compute micro-averaged F1 across all documents and return the scores
     #      plus per-document data for the report.
-    raise NotImplementedError
+    precision, recall, f1 = compute_micro_f1(predictions_by_doc, gold_by_doc)
+    
+    return precision, recall, f1, per_doc_results

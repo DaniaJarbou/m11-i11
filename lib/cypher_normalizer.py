@@ -10,6 +10,7 @@ The split between this module and eval_kg.py exists so the normalization logic
 is unit-testable without a live backend.
 """
 
+import re
 
 KEYWORDS = (
     "MATCH",
@@ -27,6 +28,20 @@ def normalize_cypher(s: str) -> str:
     collapse and keyword uppercasing. See the module docstring for the full
     methodology paragraph.
     """
-    # TODO: implement per the methodology. The keyword list is closed (the W9B
+    #  implement per the methodology. The keyword list is closed (the W9B
     # mapper's vocabulary).
-    raise NotImplementedError
+    if not s:
+        return ""
+
+    # Step 1: Collapse all runs of consecutive whitespace characters into a single space, and trim ends
+    normalized = " ".join(s.split())
+    
+    # Step 2: Case-insensitively find and uppercase the specific seven Cypher keywords
+    # We use regex with word boundaries (\b) to ensure we don't accidentally modify parts of identifier names.
+    for keyword in KEYWORDS:
+        # Create a case-insensitive regex pattern for the keyword bounded by word boundaries
+        pattern = re.compile(r'\b' + re.escape(keyword) + r'\b', re.IGNORECASE)
+        # Replace matches with the exact uppercase representation
+        normalized = pattern.sub(keyword, normalized)
+        
+    return normalized

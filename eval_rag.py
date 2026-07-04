@@ -42,12 +42,65 @@ def load_fixture():
 
 def run() -> Tuple[float, list]:
     """Run the harness end-to-end. Returns (grounding_rate, per_question_results)."""
-    # TODO: implement per the methodology.
+    #  implement per the methodology.
     # Steps:
     #   1. Load the fixture.
+    fixture = load_fixture()
+    
+    grounded_count = 0
+    total_count = len(fixture)
+    declined_count = 0
+    per_question_results = []
+    
     #   2. For each question, POST /rag/answer with the question and k.
+    for item in fixture:
+        q_id = item["question_id"]
+        question = item["question"]
+        k = item.get("k", 4)
+        
+        response = httpx.post(
+            f"{API_URL}/rag/answer", 
+            json={"question": question, "k": k}, 
+            timeout=30.0
+        )
+        response.raise_for_status()
+        res_data = response.json()
     #   3. Check is_decline first; if True, exclude from denominator.
+        if is_decline(res_data):
+            declined_count += 1
+            per_question_results.append({
+                "question_id": q_id,
+                "question": question,
+                "response_answer": res_data.get("answer", ""),
+                "status": "declined",
+                "grounded": False
+            })
+            continue
     #   4. Otherwise, gather the candidate_ids from the response's
     #      `retrieved` field, call lib.grounding_scorer.is_grounded.
+        retrieved_list = res_data.get("retrieved", [])
+        candidate_ids = {chunk.get("chunk_id") for chunk in retrieved_list if chunk.get("chunk_id")}
+        # Call the helper validation grounding check
+        is_gr = is_grounded(res_data, candidate_ids)
+        if is_gr:
+            grounded_count += 1
+            status = "pass"
+        else:
+            status = "fail"
+            
+        per_question_results.append({
+            "question_id": q_id,
+            "question": question,
+            "response_answer": res_data.get("answer", ""),
+            "status": status,
+            "grounded": is_gr
+        })
     #   5. Aggregate grounding_rate = grounded / (total - declined).
-    raise NotImplementedError
+    denominator = total_count - declined_count
+    if denominator == 0:
+        # Per the methodology string literal format rule
+        grounding_rate = 0.0
+    else:
+        grounding_rate = grounded_count / denominator
+        
+    return grounding_rate, per_question_results
